@@ -1,0 +1,20 @@
+{
+  "name": "grabtube-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "GrabTube Chrome side-panel extension: download YouTube videos as MP4 or MP3 via a GrabTube extraction service.",
+  "scripts": {
+    "build": "vite build",
+    "check": "vite build && node scripts/check-dist.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.9",
+    "@types/node": "^22.20.7",
+    "typescript": "~5.7",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7"
+  }
+}

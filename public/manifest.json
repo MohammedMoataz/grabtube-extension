@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "GrabTube",
+  "version": "0.1.0",
+  "description": "Download YouTube videos as MP4 or MP3 through your GrabTube server.",
+  "action": { "default_title": "GrabTube" },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "options_page": "options.html",
+  "background": { "service_worker": "background.js", "type": "module" },
+  "permissions": ["sidePanel", "storage", "downloads", "tabs"],
+  "host_permissions": ["http://localhost/*", "http://127.0.0.1/*", "https://*.trycloudflare.com/*"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"]
+}
