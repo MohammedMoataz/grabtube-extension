@@ -89,3 +89,4 @@ a { color: var(--c-accent-2); }
 .job-items li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .job-items li[data-state='failed'] span:last-child { color: var(--c-danger); }
 .job-items li[data-state='done'] span:last-child { color: var(--c-ok); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

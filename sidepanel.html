@@ -7,7 +7,79 @@
     <link rel="stylesheet" href="/src/panel.css" />
   </head>
   <body>
-    <main id="app"></main>
+    <main class="stack">
+      <header class="header">
+        <span class="brand">Grab<span>Tube</span></span>
+        <button type="button" id="settings-btn" class="icon-btn" aria-label="Settings" title="Settings">⚙</button>
+      </header>
+
+      <form id="link-form" class="row" novalidate>
+        <label for="link-input" class="visually-hidden">YouTube link</label>
+        <input id="link-input" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+          placeholder="Paste a YouTube link" style="flex: 1" />
+        <button type="submit" class="btn btn-primary">Go</button>
+      </form>
+
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+
+      <div id="error" class="card error" role="alert" hidden>
+        <p id="error-msg"></p>
+        <div class="row">
+          <button type="button" id="retry-btn" class="btn">Retry</button>
+          <button type="button" id="open-settings" class="btn" hidden>Open Settings</button>
+        </div>
+      </div>
+
+      <fieldset id="choice" class="choice" hidden>
+        <legend>This link is in a playlist</legend>
+        <label><input type="radio" name="choice" value="video" checked /> This video</label>
+        <label><input type="radio" name="choice" value="playlist" /> Whole playlist</label>
+      </fieldset>
+
+      <section id="preview" class="card preview" hidden>
+        <img id="preview-thumb" alt="" />
+        <div>
+          <div id="preview-title" class="title"></div>
+          <div id="preview-meta" class="meta"></div>
+        </div>
+      </section>
+
+      <section id="playlist" class="card stack" hidden>
+        <h2 id="playlist-title"></h2>
+        <div class="meta"><span id="playlist-count"></span> videos</div>
+        <p id="playlist-warning" class="warning" hidden></p>
+        <ol id="playlist-items" class="playlist-items"></ol>
+      </section>
+
+      <section id="formats" class="stack" hidden>
+        <fieldset class="formats">
+          <legend>Format</legend>
+          <label><input type="radio" name="format" value="mp4" checked /> MP4 video</label>
+          <label><input type="radio" name="format" value="mp3" /> MP3 audio</label>
+        </fieldset>
+        <div id="quality-row" class="stack">
+          <label for="quality">Quality</label>
+          <select id="quality"></select>
+        </div>
+        <dl id="mp3-meta" class="card meta" hidden>
+          <div>Title: <span id="meta-title"></span></div>
+          <div>Author: <span id="meta-author"></span></div>
+          <div>Cover art: <span id="meta-cover"></span></div>
+        </dl>
+        <button type="button" id="download-btn" class="btn btn-primary">Download</button>
+      </section>
+
+      <section id="progress" class="card stack" hidden>
+        <div class="row" style="justify-content: space-between">
+          <span id="progress-label">Preparing…</span>
+          <span id="progress-pct">0%</span>
+        </div>
+        <div id="bar-wrap" class="bar" role="progressbar" aria-label="Download progress"
+          aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="bar"></div></div>
+        <ul id="job-items" class="job-items"></ul>
+        <button type="button" id="cancel-btn" class="btn" hidden>Cancel</button>
+      </section>
+    </main>
     <script type="module" src="/src/sidepanel.ts"></script>
   </body>
 </html>
