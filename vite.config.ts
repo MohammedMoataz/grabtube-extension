@@ -8,6 +8,12 @@ const webSrc = fileURLToPath(new URL('../youtube-downloader/src', import.meta.ur
 
 export default defineConfig({
   resolve: { alias: { '@web': webSrc } },
+  // A string tsconfigRaw stops Vite looking up each file's nearest tsconfig.json. Without it,
+  // the shared web files pick up youtube-downloader/tsconfig.json, which extends
+  // astro/tsconfigs/strict and fails unless the website's node_modules is installed.
+  esbuild: {
+    tsconfigRaw: JSON.stringify({ compilerOptions: { target: 'ES2022', verbatimModuleSyntax: true } }),
+  },
   build: {
     rollupOptions: {
       input: { sidepanel: 'sidepanel.html', options: 'options.html', background: 'src/background.ts' },
