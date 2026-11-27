@@ -3,11 +3,27 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>GrabTube</title>
+    <title>GrabTube settings</title>
     <link rel="stylesheet" href="/src/panel.css" />
   </head>
-  <body>
-    <main id="app"></main>
+  <body class="page-options">
+    <main class="stack">
+      <h1>GrabTube settings</h1>
+      <form id="settings-form" class="stack" novalidate>
+        <label for="backend-url">GrabTube server address</label>
+        <input id="backend-url" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+          placeholder="http://localhost:8080" required />
+        <div class="row">
+          <button type="submit" class="btn btn-primary">Save</button>
+          <button type="button" id="test-btn" class="btn">Test connection</button>
+        </div>
+      </form>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+      <p class="hint">
+        Running locally? <code>docker compose up</code> in grabtube-extraction-service. Using a
+        friend's server? Paste the trycloudflare link they sent you.
+      </p>
+    </main>
     <script type="module" src="/src/options.ts"></script>
   </body>
 </html>
