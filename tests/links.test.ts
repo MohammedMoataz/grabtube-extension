@@ -54,4 +54,12 @@ describe('chooseTarget', () => {
   it('browser-internal URL is rejected as not_youtube', () => {
     expect(chooseTarget('chrome://extensions')).toEqual({ kind: 'invalid', reason: 'not_youtube' });
   });
+
+  it('offers a YouTube Music album list (RDCLAK) as a playlist', () => {
+    expect(chooseTarget('https://music.youtube.com/playlist?list=RDCLAK5uy_abc123def456')).toEqual({
+      kind: 'playlist',
+      playlistUrl: 'https://www.youtube.com/playlist?list=RDCLAK5uy_abc123def456',
+      key: 'v:|l:RDCLAK5uy_abc123def456',
+    });
+  });
 });

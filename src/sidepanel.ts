@@ -2,14 +2,13 @@
 // Server data only ever reaches the DOM through textContent / setAttribute.
 import { ApiError, createApi } from '@web/islands/api-client';
 import type { DownloadFormat, DownloadJob, MediaItem, ResolveResult } from '@web/lib/types';
-import { isExpired, jobStore } from './job-store';
+import { followJob, resumeJob, type FollowDeps, type Outcome } from './follow-job';
+import { jobStore, type StoredJob } from './job-store';
 import { createLatest } from './latest';
 import { chooseTarget, type Target } from './links';
 import { getBackendUrl } from './settings';
-import { pollStep, shouldRetryPoll } from './poll-step';
 import { decideTabAction } from './tab-follow';
 
-const POLL_INTERVAL_MS = 1000;
 const PLAYLIST_WARN_THRESHOLD = 25;
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -218,6 +217,8 @@ async function startDownload() {
   const id = current.kind === 'playlist' ? current.playlist.id : current.item.id;
   const qualityId = format === 'mp4' && source === 'video' ? el<HTMLSelectElement>('quality').value || null : null;
 
+  // The link behind what is on screen, captured before the input can change.
+  const downloadUrl = chosenUrl(target!);
   setBusy(true);
   show('progress');
   show('cancel-btn', source === 'playlist');
@@ -231,72 +232,52 @@ async function startDownload() {
       // (job_manager.py:156); the shared client still requires a value for mp4.
       qualityId: source === 'playlist' && format === 'mp4' ? 'best' : qualityId,
     });
-    await store.save({ jobId, url: el<HTMLInputElement>('link-input').value });
-    await poll(jobId);
+    const job = { jobId, url: downloadUrl };
+    await store.save(job);
+    await poll(job);
   } catch (err) {
     setBusy(false);
     showApiError(err, 'Could not start the download.');
   }
 }
 
-const EXPIRED = 'This download expired. Start it again.';
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const jobDeps: FollowDeps = {
+  getJob: (jobId) => api.getJob(jobId),
+  saveFile: (jobId) => {
+    updateProgress(100, 'Ready — saving…');
+    return chrome.downloads.download({ url: api.fileUrl(jobId) });
+  },
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  onProgress: (job) => {
+    renderItems(job.items);
+    updateProgress(job.overallProgress, job.status === 'queued' ? 'Waiting in queue…' : 'Downloading…');
+  },
+  onReconnecting: () =>
+    updateProgress(Number(el('bar-wrap').getAttribute('aria-valuenow')), 'Reconnecting…'),
+};
 
-async function poll(jobId: string) {
+/** The panel state of a running job, whether just started, resumed or retried. */
+function trackJob({ jobId, url }: StoredJob) {
   setBusy(true);
   show('progress');
+  show('cancel-btn', chooseTarget(url).kind === 'playlist');
   el('cancel-btn').dataset.jobId = jobId;
-  let finished = false; // terminal state reached: forget the stored job
-  let failures = 0; // consecutive failed status checks
-  try {
-    for (;;) {
-      let job: DownloadJob;
-      try {
-        job = await api.getJob(jobId);
-        failures = 0;
-      } catch (err) {
-        const code = err instanceof ApiError ? err.code : 'network';
-        if (!shouldRetryPoll(code, ++failures)) throw err;
-        updateProgress(Number(el('bar-wrap').getAttribute('aria-valuenow')), 'Reconnecting…');
-        await sleep(POLL_INTERVAL_MS * 2 ** failures);
-        continue;
-      }
-      renderItems(job.items);
-      const step = pollStep(job);
-      if (step.kind === 'wait') {
-        updateProgress(job.overallProgress, job.status === 'queued' ? 'Waiting in queue…' : 'Downloading…');
-        await sleep(POLL_INTERVAL_MS);
-        continue;
-      }
-      finished = true;
-      if (step.kind === 'save') {
-        updateProgress(100, 'Ready — saving…');
-        await chrome.downloads.download({ url: api.fileUrl(jobId) });
-        updateProgress(100, 'Saved to your Downloads');
-      } else if (step.kind === 'expired') {
-        showError(EXPIRED);
-      } else if (step.kind === 'failed') {
-        showError(step.message);
-      } else {
-        updateProgress(job.overallProgress, 'Canceled');
-      }
-      break;
-    }
-  } catch (err) {
-    if (err instanceof ApiError && isExpired(err.code)) {
-      finished = true;
-      showError(EXPIRED);
-    } else if (!finished) {
-      // Not terminal: keep the stored job; Retry (or reopening the panel) resumes it.
-      showError('Lost contact with the download service. Press Retry to keep waiting.');
-    } else {
-      showError('Chrome could not save the file. Start the download again.');
-    }
-  } finally {
-    show('cancel-btn', false);
-    if (finished) await store.clear();
-    setBusy(false);
-  }
+}
+
+function showOutcome(outcome: Outcome) {
+  show('cancel-btn', false);
+  setBusy(false);
+  if (outcome.kind === 'saved') updateProgress(100, 'Saved to your Downloads');
+  else if (outcome.kind === 'canceled') updateProgress(outcome.progress, 'Canceled');
+  else if (outcome.kind === 'failed') showError(outcome.message);
+  else if (outcome.kind === 'expired') showError('This download expired. Start it again.');
+  else if (outcome.kind === 'save_failed') showError('Chrome could not save the file. Start the download again.');
+  else showError('Lost contact with the download service. Press Retry to keep waiting.');
+}
+
+async function poll(job: StoredJob) {
+  trackJob(job);
+  showOutcome(await followJob(job.jobId, store, jobDeps));
 }
 
 async function cancelDownload() {
@@ -357,7 +338,7 @@ async function init() {
     const stored = busy ? null : await store.load();
     if (stored) {
       el('error').hidden = true;
-      await poll(stored.jobId);
+      await poll(stored);
     } else {
       void resolveInput(input.value);
     }
@@ -376,14 +357,16 @@ async function init() {
     if (info.url && tab.active && tab.windowId === windowId) void followTab(info.url);
   });
 
-  const resumed = await store.load();
-  if (resumed) {
-    input.value = resumed.url;
-    const t = chooseTarget(resumed.url);
+  const resumed = await resumeJob(store, jobDeps, (job) => {
+    input.value = job.url;
+    const t = chooseTarget(job.url);
     lastKey = t.kind === 'invalid' ? null : t.key;
     setStatus('Resuming your download…');
-    await poll(resumed.jobId);
+    trackJob(job);
+  });
+  if (resumed) {
     setStatus('');
+    showOutcome(resumed);
     return;
   }
 

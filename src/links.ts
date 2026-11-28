@@ -11,7 +11,8 @@ export type Target =
 const videoUrlOf = (id: string) => `https://www.youtube.com/watch?v=${id}`;
 const playlistUrlOf = (id: string) => `https://www.youtube.com/playlist?list=${id}`;
 // YouTube "Mix" lists are auto-generated and endless; only the video is offered.
-const isMix = (listId: string) => listId.startsWith('RD');
+// RDCLAK lists share the prefix but are YouTube Music's finite, curated playlists.
+const isMix = (listId: string) => listId.startsWith('RD') && !listId.startsWith('RDCLAK');
 
 export function chooseTarget(raw: string): Target {
   if (classifyLink(raw).kind === 'invalid') return { kind: 'invalid', reason: 'not_youtube' };

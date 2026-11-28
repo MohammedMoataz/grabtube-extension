@@ -1,4 +1,11 @@
-import { getBackendUrl, normalizeBackendUrl, originPattern, saveBackendUrl } from './settings';
+import {
+  ACCESS_REFUSED,
+  getBackendUrl,
+  normalizeBackendUrl,
+  originPattern,
+  saveBackendUrl,
+  testConnection,
+} from './settings';
 
 const form = document.getElementById('settings-form') as HTMLFormElement;
 const input = document.getElementById('backend-url') as HTMLInputElement;
@@ -26,7 +33,7 @@ form.addEventListener('submit', async (e) => {
   // once when the origin is already covered (localhost, *.trycloudflare.com).
   const granted = await chrome.permissions.request({ origins });
   if (!granted) {
-    say('GrabTube needs access to that server to use it', 'error');
+    say(ACCESS_REFUSED, 'error');
     return;
   }
   await saveBackendUrl(url);
@@ -38,12 +45,8 @@ testBtn.addEventListener('click', async () => {
   const url = readAddress();
   if (!url) return;
   say('Testing…');
-  try {
-    const res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(5000) });
-    say(res.ok ? 'Connected ✓' : `Server answered ${res.status}`, res.ok ? 'ok' : 'error');
-  } catch (err) {
-    say(err instanceof Error && err.name === 'TimeoutError' ? 'No answer within 5 seconds' : 'Could not reach that server', 'error');
-  }
+  const { ok, message } = await testConnection(url, (origins) => chrome.permissions.request({ origins }));
+  say(message, ok ? 'ok' : 'error');
 });
 
 void getBackendUrl().then((url) => {
