@@ -6,6 +6,7 @@ import { isExpired, jobStore } from './job-store';
 import { createLatest } from './latest';
 import { chooseTarget, type Target } from './links';
 import { getBackendUrl } from './settings';
+import { pollStep, shouldRetryPoll } from './poll-step';
 import { decideTabAction } from './tab-follow';
 
 const POLL_INTERVAL_MS = 1000;
@@ -51,6 +52,7 @@ function showApiError(err: unknown, fallback: string) {
 }
 
 function hideResult() {
+  latest.next(); // drop any lookup still in flight, so it can't repaint the cleared panel
   for (const id of ['error', 'choice', 'preview', 'playlist', 'formats']) show(id, false);
   current = null;
 }
@@ -237,43 +239,58 @@ async function startDownload() {
   }
 }
 
+const EXPIRED = 'This download expired. Start it again.';
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 async function poll(jobId: string) {
   setBusy(true);
   show('progress');
   el('cancel-btn').dataset.jobId = jobId;
   let finished = false; // terminal state reached: forget the stored job
+  let failures = 0; // consecutive failed status checks
   try {
     for (;;) {
-      const job = await api.getJob(jobId);
+      let job: DownloadJob;
+      try {
+        job = await api.getJob(jobId);
+        failures = 0;
+      } catch (err) {
+        const code = err instanceof ApiError ? err.code : 'network';
+        if (!shouldRetryPoll(code, ++failures)) throw err;
+        updateProgress(Number(el('bar-wrap').getAttribute('aria-valuenow')), 'Reconnecting…');
+        await sleep(POLL_INTERVAL_MS * 2 ** failures);
+        continue;
+      }
       renderItems(job.items);
-      if (job.status === 'completed') {
+      const step = pollStep(job);
+      if (step.kind === 'wait') {
+        updateProgress(job.overallProgress, job.status === 'queued' ? 'Waiting in queue…' : 'Downloading…');
+        await sleep(POLL_INTERVAL_MS);
+        continue;
+      }
+      finished = true;
+      if (step.kind === 'save') {
         updateProgress(100, 'Ready — saving…');
         await chrome.downloads.download({ url: api.fileUrl(jobId) });
         updateProgress(100, 'Saved to your Downloads');
-        finished = true;
-        break;
-      }
-      if (job.status === 'failed') {
-        const e = job.error as unknown as { message?: string } | string | null;
-        showError((typeof e === 'string' ? e : e?.message) || 'The download failed. Please try again.');
-        finished = true;
-        break;
-      }
-      if (job.status === 'canceled') {
+      } else if (step.kind === 'expired') {
+        showError(EXPIRED);
+      } else if (step.kind === 'failed') {
+        showError(step.message);
+      } else {
         updateProgress(job.overallProgress, 'Canceled');
-        finished = true;
-        break;
       }
-      updateProgress(job.overallProgress, job.status === 'queued' ? 'Waiting in queue…' : 'Downloading…');
-      await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
+      break;
     }
   } catch (err) {
     if (err instanceof ApiError && isExpired(err.code)) {
       finished = true;
-      showError('This download expired. Start it again.');
+      showError(EXPIRED);
+    } else if (!finished) {
+      // Not terminal: keep the stored job; Retry (or reopening the panel) resumes it.
+      showError('Lost contact with the download service. Press Retry to keep waiting.');
     } else {
-      // Not terminal: keep the stored job so reopening the panel retries it.
-      showApiError(err, 'Lost contact with the download service.');
+      showError('Chrome could not save the file. Start the download again.');
     }
   } finally {
     show('cancel-btn', false);
@@ -335,7 +352,16 @@ async function init() {
   document.querySelectorAll('input[name="format"]').forEach((r) => r.addEventListener('change', syncFormat));
   el('download-btn').addEventListener('click', () => void startDownload());
   el('cancel-btn').addEventListener('click', () => void cancelDownload());
-  el('retry-btn').addEventListener('click', () => void resolveInput(input.value));
+  el('retry-btn').addEventListener('click', async () => {
+    // A download that lost contact resumes its job; anything else looks the link up again.
+    const stored = busy ? null : await store.load();
+    if (stored) {
+      el('error').hidden = true;
+      await poll(stored.jobId);
+    } else {
+      void resolveInput(input.value);
+    }
+  });
   const openSettings = () => void chrome.runtime.openOptionsPage();
   el('settings-btn').addEventListener('click', openSettings);
   el('open-settings').addEventListener('click', openSettings);
